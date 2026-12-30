@@ -3,9 +3,12 @@
 Multi-user shop accounting website — free for shopkeepers.
 Each shop registers with mobile + password; all data is scoped by user id.
 
-Features: dashboard (today/month sales, expense, baki/joma, total receivable),
-customers + search by name/mobile, baki ledger (বাকি দিলাম/জমা পেলাম, call button),
-sales-expense, stock with low-stock warning, supplier (মহাজন) due/payment ledger.
+Features: home (total wallet balance, today income/expense/net, recent transactions,
+receivable/payable summary, low-stock alert), wallets (Cash/Bkash/Nagad/Bank + custom,
+opening balance, transfer between wallets), transactions (income/expense per wallet,
+search/filter), customers + search by name/mobile, baki ledger (বাকি দিলাম/জমা পেলাম,
+call button), stock with low-stock warning, supplier (মহাজন) due/payment ledger,
+daily/monthly report.
 Bangla UI, mobile-first.
 
 ## Stack

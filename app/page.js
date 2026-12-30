@@ -36,18 +36,22 @@ export default function Page() {
       </header>
       <div className="wrap">
         {tab === "home" && <Home go={setTab} />}
+        {tab === "wallet" && <Wallets />}
+        {tab === "tx" && <Transactions />}
         {tab === "baki" && <Customers />}
-        {tab === "cash" && <Cash />}
         {tab === "stock" && <Stock />}
         {tab === "supplier" && <Suppliers />}
+        {tab === "report" && <Report />}
       </div>
       <nav className="tabs">
         {[
           ["home", "🏠", "হোম"],
-          ["baki", "📒", "বাকির খাতা"],
-          ["cash", "💰", "বিক্রি-খরচ"],
+          ["wallet", "👛", "ওয়ালেট"],
+          ["tx", "↔️", "লেনদেন"],
+          ["baki", "📒", "বাকি"],
           ["stock", "📦", "স্টক"],
           ["supplier", "🤝", "মহাজন"],
+          ["report", "📊", "রিপোর্ট"],
         ].map(([k, ic, lbl]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
             <span className="ic">{ic}</span>{lbl}
@@ -118,23 +122,57 @@ function Home({ go }) {
   }
 
   if (!d) return <div className="empty">লোড হচ্ছে…</div>;
+  const incomeToday = d.income_today || d.sale_today;
+  const expenseToday = d.expense_tx_today || d.expense_today;
   return (
     <>
+      <div className="balance-card">
+        <div className="lbl">মোট ব্যালেন্স (সব ওয়ালেট)</div>
+        <div className="big">{bn(d.wallet_total)}</div>
+        <div className="row" style={{ marginTop: 12 }}>
+          <div className="mini"><div className="lbl">আজকের আয়</div><div className="val">{bn(incomeToday)}</div></div>
+          <div className="mini"><div className="lbl">আজকের ব্যয়</div><div className="val">{bn(expenseToday)}</div></div>
+          <div className="mini"><div className="lbl">নেট</div><div className="val">{bn(incomeToday - expenseToday)}</div></div>
+        </div>
+      </div>
+
+      <div className="quick">
+        <button onClick={() => go("tx")}><span>➕</span>আয়</button>
+        <button onClick={() => go("tx")}><span>➖</span>ব্যয়</button>
+        <button onClick={() => go("wallet")}><span>↔️</span>ট্রান্সফার</button>
+        <button onClick={() => go("baki")}><span>📒</span>বাকি</button>
+      </div>
+
+      <h2>সর্বশেষ লেনদেন</h2>
+      {(!d.recent_tx || d.recent_tx.length === 0) && <div className="empty">এখনো কোনো লেনদেন নেই</div>}
+      {(d.recent_tx || []).map((e) => (
+        <div className="item" key={e.id} style={{ cursor: "default" }}>
+          <div>
+            <div className="name">{e.note || e.category || (e.kind === "income" ? "আয়" : e.kind === "expense" ? "ব্যয়" : "ট্রান্সফার")}</div>
+            <div className="sub">{e.wallet_name} • {String(e.entry_date).slice(0, 10)}</div>
+          </div>
+          <div className={"amt " + (e.kind === "income" || e.kind === "transfer_in" ? "green" : "red")}>
+            {e.kind === "income" || e.kind === "transfer_in" ? "+" : "−"}{bn(e.amount)}
+          </div>
+        </div>
+      ))}
+
+      <h2>ধার-প্রাপ্য</h2>
+      <div className="grid" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
+        <div className="card"><div className="lbl">বাকি পাওনা</div><div className="val green" style={{ fontSize: 17 }}>{bn(d.total_receivable)}</div></div>
+        <div className="card"><div className="lbl">মহাজন দেনা</div><div className="val red" style={{ fontSize: 17 }}>{bn(d.total_payable)}</div></div>
+        <div className="card"><div className="lbl">নেট</div><div className="val" style={{ fontSize: 17 }}>{bn(d.total_receivable - d.total_payable)}</div></div>
+      </div>
       <div className="grid">
-        <div className="card"><div className="lbl">আজকের বিক্রি</div><div className="val green">{bn(d.sale_today)}</div></div>
-        <div className="card"><div className="lbl">আজকের খরচ</div><div className="val red">{bn(d.expense_today)}</div></div>
         <div className="card"><div className="lbl">আজ বাকি দিলাম</div><div className="val amber">{bn(d.baki_today)}</div></div>
         <div className="card"><div className="lbl">আজ জমা পেলাম</div><div className="val green">{bn(d.joma_today)}</div></div>
-        <div className="card wide"><div className="lbl">মোট পাওনা (সব খরিদ্দার)</div><div className="val">{bn(d.total_receivable)}</div></div>
-        <div className="card"><div className="lbl">এ মাসের বিক্রি</div><div className="val green">{bn(d.sale_month)}</div></div>
-        <div className="card"><div className="lbl">মহাজনের দেনা</div><div className="val red">{bn(d.total_payable)}</div></div>
       </div>
 
       {d.low_stock.length > 0 && (
         <>
           <h2>⚠️ মাল ফুরিয়ে আসছে</h2>
           {d.low_stock.map((p) => (
-            <div className="warn" key={p.id}>{p.name} — বাকি মাত্র {num(p.qty)} {p.unit}</div>
+            <div className="warn" key={p.id} onClick={() => go("stock")}>{p.name} — বাকি মাত্র {num(p.qty)} {p.unit}</div>
           ))}
         </>
       )}
@@ -252,59 +290,6 @@ function CustomerLedger({ id, back }) {
           <button className="del" onClick={async () => { if (confirm("এই হিসাব মুছে ফেলবেন?")) { await api("/api/ledger?id=" + e.id, { method: "DELETE" }); load(); } }}>✕</button>
         </div>
       ))}
-    </>
-  );
-}
-
-function Cash() {
-  const [d, setD] = useState(null);
-  const [month, setMonth] = useState(new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 7));
-  const [amount, setAmount] = useState("");
-  const [note, setNote] = useState("");
-  const [err, setErr] = useState("");
-  const load = useCallback(async (m) => setD(await api("/api/cash?month=" + m)), []);
-  useEffect(() => { load(month); }, [load, month]);
-
-  async function add(kind) {
-    setErr("");
-    try {
-      await api("/api/cash", { method: "POST", body: JSON.stringify({ kind, amount, note }) });
-      setAmount(""); setNote(""); load(month);
-    } catch (e) { setErr(e.message); }
-  }
-
-  return (
-    <>
-      <h2>💰 বিক্রি-খরচ</h2>
-      {err && <div className="err">{err}</div>}
-      <input placeholder="টাকার পরিমাণ" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-      <input placeholder="বিবরণ (ঐচ্ছিক)" value={note} onChange={(e) => setNote(e.target.value)} />
-      <div className="row">
-        <button className="btn" onClick={() => add("sale")}>বিক্রি যোগ করুন</button>
-        <button className="btn red-bg" onClick={() => add("expense")}>খরচ যোগ করুন</button>
-      </div>
-      <h2>মাসের হিসাব</h2>
-      <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
-      {d && (
-        <>
-          <div className="grid">
-            <div className="card"><div className="lbl">মোট বিক্রি</div><div className="val green">{bn(d.sale)}</div></div>
-            <div className="card"><div className="lbl">মোট খরচ</div><div className="val red">{bn(d.expense)}</div></div>
-            <div className="card wide"><div className="lbl">বিক্রি − খরচ</div><div className="val">{bn(d.sale - d.expense)}</div></div>
-          </div>
-          {d.entries.length === 0 && <div className="empty">এই মাসে কোনো হিসাব নেই</div>}
-          {d.entries.map((e) => (
-            <div className="item" key={e.id} style={{ cursor: "default" }}>
-              <div>
-                <div className="name">{e.kind === "sale" ? "বিক্রি" : "খরচ"}</div>
-                <div className="sub">{String(e.entry_date).slice(0, 10)} {e.note}</div>
-              </div>
-              <div className={"amt " + (e.kind === "sale" ? "green" : "red")}>{bn(e.amount)}</div>
-              <button className="del" onClick={async () => { if (confirm("মুছে ফেলবেন?")) { await api("/api/cash?id=" + e.id, { method: "DELETE" }); load(month); } }}>✕</button>
-            </div>
-          ))}
-        </>
-      )}
     </>
   );
 }
@@ -458,6 +443,251 @@ function SupplierLedger({ id, back }) {
           <button className="del" onClick={async () => { if (confirm("মুছে ফেলবেন?")) { await api("/api/suppliers?entry_id=" + e.id, { method: "DELETE" }); load(); } }}>✕</button>
         </div>
       ))}
+    </>
+  );
+}
+
+const WALLET_META = {
+  cash: ["💵", "ক্যাশ", "#059669"],
+  bkash: ["📱", "বিকাশ", "#e2136e"],
+  nagad: ["👛", "নগদ", "#f97316"],
+  bank: ["🏦", "ব্যাংক", "#2563eb"],
+};
+
+function Wallets() {
+  const [list, setList] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [form, setForm] = useState({ name: "", opening_balance: "" });
+  const [tr, setTr] = useState({ from_id: "", to_id: "", amount: "" });
+  const [err, setErr] = useState("");
+  const load = useCallback(async () => {
+    const d = await api("/api/wallets");
+    setList(d.wallets); setTotal(d.total);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function add() {
+    setErr("");
+    try {
+      await api("/api/wallets", { method: "POST", body: JSON.stringify(form) });
+      setForm({ name: "", opening_balance: "" }); load();
+    } catch (e) { setErr(e.message); }
+  }
+  async function edit(w) {
+    const name = prompt("ওয়ালেটের নাম", w.name);
+    if (name === null) return;
+    const opening = prompt("শুরুর ব্যালেন্স (টাকা)", w.opening_balance);
+    if (opening === null) return;
+    await api("/api/wallets", { method: "POST", body: JSON.stringify({ action: "update", id: w.id, name, opening_balance: opening }) });
+    load();
+  }
+  async function transfer() {
+    setErr("");
+    try {
+      await api("/api/wallets", { method: "POST", body: JSON.stringify({ action: "transfer", ...tr }) });
+      setTr({ from_id: "", to_id: "", amount: "" }); load();
+    } catch (e) { setErr(e.message); }
+  }
+
+  return (
+    <>
+      <h2>👛 ওয়ালেট</h2>
+      {err && <div className="err">{err}</div>}
+      {list.map((w) => {
+        const meta = WALLET_META[w.kind] || ["👛", w.name, "#059669"];
+        return (
+          <div className="item" key={w.id} style={{ cursor: "default" }}>
+            <div>
+              <div className="name">{meta[0]} {w.name}</div>
+              <div className="sub" style={{ color: meta[2] }}>{meta[1]}</div>
+            </div>
+            <div className="amt" style={{ color: meta[2] }}>{bn(w.balance)}</div>
+            <button className="small-btn" onClick={() => edit(w)}>✏️</button>
+            <button className="del" onClick={async () => { if (confirm("ওয়ালেট ও এর সব লেনদেন মুছে ফেলবেন?")) { await api("/api/wallets?id=" + w.id, { method: "DELETE" }); load(); } }}>✕</button>
+          </div>
+        );
+      })}
+      <div className="item" style={{ cursor: "default" }}>
+        <div className="name">মোট</div>
+        <div className="amt green">{bn(total)}</div>
+      </div>
+
+      <h2>↔️ ট্রান্সফার</h2>
+      <div className="row">
+        <select value={tr.from_id} onChange={(e) => setTr({ ...tr, from_id: e.target.value })}>
+          <option value="">কোন ওয়ালেট থেকে</option>
+          {list.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+        </select>
+        <select value={tr.to_id} onChange={(e) => setTr({ ...tr, to_id: e.target.value })}>
+          <option value="">কোন ওয়ালেটে</option>
+          {list.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+        </select>
+      </div>
+      <input placeholder="টাকার পরিমাণ" inputMode="decimal" value={tr.amount} onChange={(e) => setTr({ ...tr, amount: e.target.value })} />
+      <button className="btn" onClick={transfer}>ট্রান্সফার করুন</button>
+
+      <h2>➕ নতুন ওয়ালেট</h2>
+      <input placeholder="ওয়ালেটের নাম *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      <input placeholder="শুরুর ব্যালেন্স" inputMode="decimal" value={form.opening_balance} onChange={(e) => setForm({ ...form, opening_balance: e.target.value })} />
+      <button className="btn ghost" onClick={add}>ওয়ালেট যোগ করুন</button>
+    </>
+  );
+}
+
+function Transactions() {
+  const [wallets, setWallets] = useState([]);
+  const [d, setD] = useState(null);
+  const [q, setQ] = useState("");
+  const [kind, setKind] = useState("");
+  const [walletId, setWalletId] = useState("");
+  const [date, setDate] = useState("");
+  const [form, setForm] = useState({ wallet_id: "", amount: "", category: "", note: "" });
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    const p = new URLSearchParams();
+    if (q) p.set("q", q);
+    if (kind) p.set("kind", kind);
+    if (walletId) p.set("wallet_id", walletId);
+    if (date) p.set("date", date);
+    setD(await api("/api/transactions?" + p.toString()));
+  }, [q, kind, walletId, date]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    api("/api/wallets").then((r) => {
+      setWallets(r.wallets);
+      if (r.wallets.length) setForm((f) => ({ ...f, wallet_id: f.wallet_id || String(r.wallets[0].id) }));
+    }).catch(() => {});
+  }, []);
+
+  async function add(k) {
+    setErr("");
+    try {
+      await api("/api/transactions", { method: "POST", body: JSON.stringify({ ...form, kind: k }) });
+      setForm({ ...form, amount: "", category: "", note: "" }); load();
+    } catch (e) { setErr(e.message); }
+  }
+
+  return (
+    <>
+      <h2>↔️ লেনদেন</h2>
+      {err && <div className="err">{err}</div>}
+      <select value={form.wallet_id} onChange={(e) => setForm({ ...form, wallet_id: e.target.value })}>
+        <option value="">ওয়ালেট বাছুন</option>
+        {wallets.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+      </select>
+      <input placeholder="টাকার পরিমাণ" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+      <div className="row">
+        <input placeholder="খাত (বিক্রি/ভাড়া…)" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
+        <input placeholder="বিবরণ" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+      </div>
+      <div className="row">
+        <button className="btn" onClick={() => add("income")}>➕ আয় যোগ করুন</button>
+        <button className="btn red-bg" onClick={() => add("expense")}>➖ ব্যয় যোগ করুন</button>
+      </div>
+
+      <h2>সব লেনদেন</h2>
+      <input placeholder="🔍 খুঁজুন…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="row">
+        <select value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">সব ধরন</option>
+          <option value="income">আয়</option>
+          <option value="expense">ব্যয়</option>
+          <option value="transfer_in">ট্রান্সফার (ঢুকেছে)</option>
+          <option value="transfer_out">ট্রান্সফার (বেরিয়েছে)</option>
+        </select>
+        <select value={walletId} onChange={(e) => setWalletId(e.target.value)}>
+          <option value="">সব ওয়ালেট</option>
+          {wallets.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+        </select>
+      </div>
+      <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      {d && (
+        <>
+          <div className="grid" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
+            <div className="card"><div className="lbl">আয়</div><div className="val green" style={{ fontSize: 17 }}>{bn(d.income)}</div></div>
+            <div className="card"><div className="lbl">ব্যয়</div><div className="val red" style={{ fontSize: 17 }}>{bn(d.expense)}</div></div>
+            <div className="card"><div className="lbl">নেট</div><div className="val" style={{ fontSize: 17 }}>{bn(d.net)}</div></div>
+          </div>
+          {d.entries.length === 0 && <div className="empty">কোনো লেনদেন নেই</div>}
+          {d.entries.map((e) => (
+            <div className="item" key={e.id} style={{ cursor: "default" }}>
+              <div>
+                <div className="name">{e.note || e.category || (e.kind === "income" ? "আয়" : e.kind === "expense" ? "ব্যয়" : "ট্রান্সফার")}</div>
+                <div className="sub">{e.wallet_name} • {String(e.entry_date).slice(0, 10)}{e.category ? " • " + e.category : ""}</div>
+              </div>
+              <div className={"amt " + (e.kind === "income" || e.kind === "transfer_in" ? "green" : "red")}>
+                {e.kind === "income" || e.kind === "transfer_in" ? "+" : "−"}{bn(e.amount)}
+              </div>
+              <button className="del" onClick={async () => { if (confirm("মুছে ফেলবেন?")) { await api("/api/transactions?id=" + e.id, { method: "DELETE" }); load(); } }}>✕</button>
+            </div>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+function Report() {
+  const dhaka = new Date(Date.now() + 6 * 3600e3);
+  const [mode, setMode] = useState("day");
+  const [date, setDate] = useState(dhaka.toISOString().slice(0, 10));
+  const [month, setMonth] = useState(dhaka.toISOString().slice(0, 7));
+  const [d, setD] = useState(null);
+  const [wallets, setWallets] = useState([]);
+  const [dash, setDash] = useState(null);
+
+  useEffect(() => {
+    const p = mode === "day" ? "date=" + date : "month=" + month;
+    api("/api/transactions?limit=500&" + p).then(setD).catch(() => {});
+  }, [mode, date, month]);
+  useEffect(() => {
+    api("/api/wallets").then((r) => setWallets(r.wallets)).catch(() => {});
+    api("/api/dashboard").then(setDash).catch(() => {});
+  }, []);
+
+  return (
+    <>
+      <h2>📊 রিপোর্ট</h2>
+      <div className="row">
+        <button className={"btn " + (mode === "day" ? "" : "ghost")} onClick={() => setMode("day")}>দৈনিক</button>
+        <button className={"btn " + (mode === "month" ? "" : "ghost")} onClick={() => setMode("month")}>মাসিক</button>
+      </div>
+      <div style={{ height: 10 }} />
+      {mode === "day"
+        ? <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        : <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />}
+      {d && (
+        <div className="grid" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
+          <div className="card"><div className="lbl">আয়</div><div className="val green" style={{ fontSize: 17 }}>{bn(d.income)}</div></div>
+          <div className="card"><div className="lbl">ব্যয়</div><div className="val red" style={{ fontSize: 17 }}>{bn(d.expense)}</div></div>
+          <div className="card"><div className="lbl">নেট</div><div className="val" style={{ fontSize: 17 }}>{bn(d.net)}</div></div>
+        </div>
+      )}
+      <h2>ওয়ালেটের অবস্থা</h2>
+      {wallets.map((w) => (
+        <div className="item" key={w.id} style={{ cursor: "default" }}>
+          <div className="name">{w.name}</div>
+          <div className="amt green">{bn(w.balance)}</div>
+        </div>
+      ))}
+      {dash && (
+        <>
+          <h2>বাকি ও দেনা</h2>
+          <div className="grid">
+            <div className="card"><div className="lbl">মোট বাকি পাওনা</div><div className="val green">{bn(dash.total_receivable)}</div></div>
+            <div className="card"><div className="lbl">মহাজন দেনা</div><div className="val red">{bn(dash.total_payable)}</div></div>
+          </div>
+          {dash.low_stock.length > 0 && (
+            <>
+              <h2>⚠️ মাল ফুরিয়ে আসছে</h2>
+              {dash.low_stock.map((p) => (
+                <div className="warn" key={p.id}>{p.name} — বাকি মাত্র {num(p.qty)} {p.unit}</div>
+              ))}
+            </>
+          )}
+        </>
+      )}
     </>
   );
 }
