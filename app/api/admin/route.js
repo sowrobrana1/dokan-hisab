@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { q } from "../../../lib/db";
 import {
+  hashPassword,
   setAdminSession,
   clearAdminSession,
   isAdmin,
@@ -140,21 +141,34 @@ export async function POST(req) {
       return Response.json({ ok: true, user: r.rows[0] });
     }
 
-    if (b.action === "delete_user") {
+    if (b.action === "reset_password") {
       const id = Number(b.user_id);
       if (!id) return Response.json({ ok: false, error: "ভুল অনুরোধ" }, { status: 400 });
-      const found = await q("SELECT id, mobile FROM dokan_users WHERE id=$1", [id]);
-      if (!found.rows.length)
-        return Response.json({ ok: false, error: "ইউজার পাওয়া যায়নি" }, { status: 404 });
-      // Confirm by typing the user's mobile number — prevents accidents.
-      if (String(b.confirm_mobile || "").replace(/[\s-]/g, "") !== found.rows[0].mobile)
+      let password = String(b.new_password || "");
+      let generated = false;
+      if (!password) {
+        // Temporary password, shown to the admin once to pass to the user.
+        const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+        password = Array.from({ length: 10 }, () => chars[crypto.randomInt(chars.length)]).join("");
+        generated = true;
+      } else if (password.length < 6) {
         return Response.json(
-          { ok: false, error: "নিশ্চিত করতে ইউজারের মোবাইল নম্বরটি হুবহু লিখুন" },
+          { ok: false, error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে" },
           { status: 400 }
         );
-      // ON DELETE CASCADE removes customers/ledger/wallets/tx/products/suppliers.
-      await q("DELETE FROM dokan_users WHERE id=$1", [id]);
-      return Response.json({ ok: true });
+      }
+      const r = await q(
+        `UPDATE dokan_users
+            SET pass_hash=$2, session_version=session_version+1
+          WHERE id=$1 RETURNING id`,
+        [id, hashPassword(password)]
+      );
+      if (!r.rows.length)
+        return Response.json({ ok: false, error: "ইউজার পাওয়া যায়নি" }, { status: 404 });
+      // Old password and all old sessions stop working immediately.
+      return Response.json(
+        generated ? { ok: true, temp_password: password } : { ok: true }
+      );
     }
 
     return Response.json({ ok: false, error: "ভুল অনুরোধ" }, { status: 400 });

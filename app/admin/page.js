@@ -139,16 +139,35 @@ export default function AdminPage() {
 function AdminUser({ u, reload }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [confirmMobile, setConfirmMobile] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [newPass, setNewPass] = useState("");
+  const [tempPass, setTempPass] = useState("");
+  const [msg, setMsg] = useState("");
 
   async function act(body) {
     setErr(""); setBusy(true);
     try {
-      await api("/api/admin", { method: "POST", body: JSON.stringify(body) });
+      const d = await api("/api/admin", { method: "POST", body: JSON.stringify(body) });
       await reload();
+      setBusy(false);
+      return d;
     } catch (e) { setErr(e.message); }
     setBusy(false);
+    return null;
+  }
+
+  async function resetPassword() {
+    setMsg(""); setTempPass("");
+    const d = await act({
+      action: "reset_password",
+      user_id: u.id,
+      new_password: newPass.trim(),
+    });
+    if (!d) return;
+    setNewPass("");
+    setResetting(false);
+    if (d.temp_password) setTempPass(d.temp_password);
+    else setMsg("✅ পাসওয়ার্ড বদলে গেছে। ইউজারকে নতুন পাসওয়ার্ডটা জানিয়ে দিন।");
   }
 
   return (
@@ -182,37 +201,46 @@ function AdminUser({ u, reload }) {
           {u.disabled ? "✅ চালু করুন" : "⛔ বন্ধ করুন"}
         </button>
         <button
-          className="btn red-bg"
+          className="btn ghost"
           disabled={busy}
-          onClick={() => { setConfirming(!confirming); setConfirmMobile(""); setErr(""); }}
+          onClick={() => { setResetting(!resetting); setErr(""); setMsg(""); }}
         >
-          🗑️ মুছে ফেলুন
+          🔑 পাসওয়ার্ড বদলান
         </button>
       </div>
-      {confirming && (
+      {resetting && (
         <div style={{ marginTop: 10 }}>
           <div className="warn">
-            ⚠️ সতর্কতা: এই ইউজারের অ্যাকাউন্টসহ সব হিসাব (বাকি, ওয়ালেট, স্টক,
-            মহাজন) চিরতরে মুছে যাবে। ফিরিয়ে আনা যাবে না।
-            নিশ্চিত হতে ইউজারের মোবাইল নম্বরটি লিখুন: <b>{u.mobile}</b>
+            ইউজার পাসওয়ার্ড ভুলে গেলে এখান থেকে নতুন পাসওয়ার্ড বসিয়ে দিন।
+            পুরনো পাসওয়ার্ড আর চলবে না, ইউজারকে আবার লগইন করতে হবে।
+            ঘর খালি রেখে বদলালে সিস্টেম একটা অস্থায়ী পাসওয়ার্ড বানিয়ে একবার দেখাবে।
           </div>
           <input
-            placeholder="মোবাইল নম্বর লিখুন"
-            inputMode="tel"
-            value={confirmMobile}
-            onChange={(e) => setConfirmMobile(e.target.value)}
+            placeholder="নতুন পাসওয়ার্ড (খালি রাখলে অস্থায়ী পাসওয়ার্ড হবে)"
+            value={newPass}
+            onChange={(e) => setNewPass(e.target.value)}
           />
-          <button
-            className="btn red-bg"
-            disabled={busy || confirmMobile.replace(/[\s-]/g, "") !== u.mobile}
-            onClick={() =>
-              act({ action: "delete_user", user_id: u.id, confirm_mobile: confirmMobile })
-            }
-          >
-            হ্যাঁ, সবসহ মুছে ফেলুন
+          <button className="btn" disabled={busy} onClick={resetPassword}>
+            {busy ? "অপেক্ষা করুন…" : "নিশ্চিত — পাসওয়ার্ড বদলে দিন"}
           </button>
         </div>
       )}
+      {tempPass && (
+        <div style={{ marginTop: 10 }}>
+          <div className="warn">
+            ✅ অস্থায়ী পাসওয়ার্ড তৈরি। এটা এখনই ইউজারকে জানিয়ে দিন —
+            পরে আর দেখা যাবে না।
+          </div>
+          <input readOnly value={tempPass} onFocus={(e) => e.target.select()} />
+          <button
+            className="btn ghost"
+            onClick={() => navigator.clipboard?.writeText(tempPass)}
+          >
+            কপি করুন
+          </button>
+        </div>
+      )}
+      {msg && <div style={{ marginTop: 10, color: "#15803d", fontSize: 14 }}>{msg}</div>}
     </div>
   );
 }

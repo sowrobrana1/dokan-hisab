@@ -23,8 +23,11 @@ auto-created on first API request). Passwords scrypt-hashed, HMAC session cookie
 ## Admin panel
 `/admin` — login with `ADMIN_PASSWORD` (env only, never in code). Shows totals
 (users, new today/this week, customers, ledger/transaction entries), user list
-with search, disable/enable accounts (data kept, login + old sessions blocked),
-and delete user with mobile-number confirmation (cascades all their data).
+with search and disable/enable accounts (data kept, login + old sessions blocked).
+There is intentionally no delete-user option, so accounts/data cannot be erased
+from the admin panel by accident. Admin can also reset a user's password
+(typed, or a one-time-shown temporary password) for support; the old password
+and old sessions stop working immediately (session_version bump).
 
 ## Run locally
 ```
