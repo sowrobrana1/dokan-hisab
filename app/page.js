@@ -14,7 +14,8 @@ async function api(path, opts) {
   return d;
 }
 
-const TABS = ["home", "wallet", "tx", "baki", "stock", "supplier", "report"];
+// ওয়ালেট UI লুকানো (Sowrob 2026-12-31) — ডেটা/ব্যাকএন্ড অক্ষত, পরে ফেরানো যাবে
+const TABS = ["home", "tx", "baki", "stock", "supplier", "report"];
 
 // নেভিগেশন history-তে রাখা হয় যাতে ফোনের Back বাটনে আগের স্ক্রিনে ফেরা যায়,
 // সরাসরি সাইট থেকে বের না করে দেয়। URL hash: #home, #baki, #baki/<id>, #supplier/<id>
@@ -58,7 +59,8 @@ export default function Page() {
       { ...(window.history.state || {}), dokanNav: initial, depth: 0 }, "", hashFor(initial));
     const onPop = (e) => {
       depthRef.current = (e.state && e.state.depth) || 0;
-      const next = (e.state && e.state.dokanNav) || parseHash();
+      let next = (e.state && e.state.dokanNav) || parseHash();
+      if (!TABS.includes(next.tab)) next = { tab: "home" };
       navRef.current = next;
       setNav(next);
       window.scrollTo(0, 0);
@@ -103,7 +105,6 @@ export default function Page() {
       </header>
       <div className="wrap">
         {tab === "home" && <Home go={go} />}
-        {tab === "wallet" && <Wallets />}
         {tab === "tx" && <Transactions />}
         {tab === "baki" && (
           <Customers
@@ -125,7 +126,6 @@ export default function Page() {
       <nav className="tabs">
         {[
           ["home", "🏠", "হোম"],
-          ["wallet", "👛", "ওয়ালেট"],
           ["tx", "↔️", "লেনদেন"],
           ["baki", "📒", "বাকি"],
           ["stock", "📦", "স্টক"],
@@ -206,7 +206,7 @@ function Home({ go }) {
   return (
     <>
       <div className="balance-card">
-        <div className="lbl">মোট ব্যালেন্স (সব ওয়ালেট)</div>
+        <div className="lbl">মোট ব্যালেন্স</div>
         <div className="big">{bn(d.wallet_total)}</div>
         <div className="row" style={{ marginTop: 12 }}>
           <div className="mini"><div className="lbl">আজকের আয়</div><div className="val">{bn(incomeToday)}</div></div>
@@ -218,7 +218,6 @@ function Home({ go }) {
       <div className="quick">
         <button onClick={() => go("tx")}><span>➕</span>আয়</button>
         <button onClick={() => go("tx")}><span>➖</span>ব্যয়</button>
-        <button onClick={() => go("wallet")}><span>↔️</span>ট্রান্সফার</button>
         <button onClick={() => go("baki")}><span>📒</span>বাকি</button>
       </div>
 
@@ -228,7 +227,7 @@ function Home({ go }) {
         <div className="item" key={e.id} style={{ cursor: "default" }}>
           <div>
             <div className="name">{e.note || e.category || (e.kind === "income" ? "আয়" : e.kind === "expense" ? "ব্যয়" : "ট্রান্সফার")}</div>
-            <div className="sub">{e.wallet_name} • {String(e.entry_date).slice(0, 10)}</div>
+            <div className="sub">{String(e.entry_date).slice(0, 10)}</div>
           </div>
           <div className={"amt " + (e.kind === "income" || e.kind === "transfer_in" ? "green" : "red")}>
             {e.kind === "income" || e.kind === "transfer_in" ? "+" : "−"}{bn(e.amount)}
@@ -719,7 +718,8 @@ function Transactions() {
   useEffect(() => {
     api("/api/wallets").then((r) => {
       setWallets(r.wallets);
-      if (r.wallets.length) setForm((f) => ({ ...f, wallet_id: f.wallet_id || String(r.wallets[0].id) }));
+      const cash = r.wallets.find((w) => w.kind === "cash") || r.wallets[0];
+      if (cash) setForm((f) => ({ ...f, wallet_id: f.wallet_id || String(cash.id) }));
     }).catch(() => {});
   }, []);
 
@@ -735,10 +735,6 @@ function Transactions() {
     <>
       <h2>↔️ লেনদেন</h2>
       {err && <div className="err">{err}</div>}
-      <select value={form.wallet_id} onChange={(e) => setForm({ ...form, wallet_id: e.target.value })}>
-        <option value="">ওয়ালেট বাছুন</option>
-        {wallets.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-      </select>
       <input placeholder="টাকার পরিমাণ" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
       <div className="row">
         <input placeholder="খাত (বিক্রি/ভাড়া…)" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
@@ -756,12 +752,6 @@ function Transactions() {
           <option value="">সব ধরন</option>
           <option value="income">আয়</option>
           <option value="expense">ব্যয়</option>
-          <option value="transfer_in">ট্রান্সফার (ঢুকেছে)</option>
-          <option value="transfer_out">ট্রান্সফার (বেরিয়েছে)</option>
-        </select>
-        <select value={walletId} onChange={(e) => setWalletId(e.target.value)}>
-          <option value="">সব ওয়ালেট</option>
-          {wallets.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
         </select>
       </div>
       <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -777,7 +767,7 @@ function Transactions() {
             <div className="item" key={e.id} style={{ cursor: "default" }}>
               <div>
                 <div className="name">{e.note || e.category || (e.kind === "income" ? "আয়" : e.kind === "expense" ? "ব্যয়" : "ট্রান্সফার")}</div>
-                <div className="sub">{e.wallet_name} • {String(e.entry_date).slice(0, 10)}{e.category ? " • " + e.category : ""}</div>
+                <div className="sub">{String(e.entry_date).slice(0, 10)}{e.category ? " • " + e.category : ""}</div>
               </div>
               <div className={"amt " + (e.kind === "income" || e.kind === "transfer_in" ? "green" : "red")}>
                 {e.kind === "income" || e.kind === "transfer_in" ? "+" : "−"}{bn(e.amount)}
@@ -797,7 +787,6 @@ function Report() {
   const [date, setDate] = useState(dhaka.toISOString().slice(0, 10));
   const [month, setMonth] = useState(dhaka.toISOString().slice(0, 7));
   const [d, setD] = useState(null);
-  const [wallets, setWallets] = useState([]);
   const [dash, setDash] = useState(null);
 
   useEffect(() => {
@@ -805,7 +794,6 @@ function Report() {
     api("/api/transactions?limit=500&" + p).then(setD).catch(() => {});
   }, [mode, date, month]);
   useEffect(() => {
-    api("/api/wallets").then((r) => setWallets(r.wallets)).catch(() => {});
     api("/api/dashboard").then(setDash).catch(() => {});
   }, []);
 
@@ -827,13 +815,6 @@ function Report() {
           <div className="card"><div className="lbl">নেট</div><div className="val" style={{ fontSize: 17 }}>{bn(d.net)}</div></div>
         </div>
       )}
-      <h2>ওয়ালেটের অবস্থা</h2>
-      {wallets.map((w) => (
-        <div className="item" key={w.id} style={{ cursor: "default" }}>
-          <div className="name">{w.name}</div>
-          <div className="amt green">{bn(w.balance)}</div>
-        </div>
-      ))}
       {dash && (
         <>
           <h2>বাকি ও দেনা</h2>
