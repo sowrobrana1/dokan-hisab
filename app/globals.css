@@ -59,6 +59,8 @@ nav.tabs .ic { display: block; font-size: 19px; margin-bottom: 2px; }
 .center { text-align: center; margin-top: 14px; font-size: 14px; }
 .small-btn { background: #e6f2ec; color: #065f46; border: 0; border-radius: 8px;
   padding: 6px 10px; font-size: 13px; font-family: inherit; cursor: pointer; }
+.edit-btn { background: #fef3c7; color: #92400e; font-weight: 700; white-space: nowrap;
+  padding: 8px 12px; font-size: 14px; border: 1.5px solid #fcd34d; }
 .del { background: none; border: 0; color: #c4c4c4; font-size: 15px; cursor: pointer; padding: 2px 4px; }
 a.call { text-decoration: none; }
 .balance-card { background: linear-gradient(135deg,#065f46,#059669); color:#fff; border-radius:16px; padding:16px; margin:14px 0; }

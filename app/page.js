@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 
 const bn = (n) => "৳" + Number(n || 0).toLocaleString("bn-BD", { maximumFractionDigits: 2 });
 const num = (n) => Number(n || 0).toLocaleString("bn-BD", { maximumFractionDigits: 2 });
@@ -14,13 +14,80 @@ async function api(path, opts) {
   return d;
 }
 
+const TABS = ["home", "wallet", "tx", "baki", "stock", "supplier", "report"];
+
+// নেভিগেশন history-তে রাখা হয় যাতে ফোনের Back বাটনে আগের স্ক্রিনে ফেরা যায়,
+// সরাসরি সাইট থেকে বের না করে দেয়। URL hash: #home, #baki, #baki/<id>, #supplier/<id>
+function parseHash() {
+  if (typeof window === "undefined") return { tab: "home" };
+  const parts = window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const tab = TABS.includes(parts[0]) ? parts[0] : "home";
+  const id = parts[1] && /^\d+$/.test(parts[1]) ? Number(parts[1]) : null;
+  if (tab === "baki" && id) return { tab, customerId: id };
+  if (tab === "supplier" && id) return { tab, supplierId: id };
+  return { tab };
+}
+function hashFor(nav) {
+  if (nav.tab === "baki" && nav.customerId) return "#baki/" + nav.customerId;
+  if (nav.tab === "supplier" && nav.supplierId) return "#supplier/" + nav.supplierId;
+  return "#" + nav.tab;
+}
+const sameNav = (a, b) =>
+  a.tab === b.tab && (a.customerId || null) === (b.customerId || null) &&
+  (a.supplierId || null) === (b.supplierId || null);
+
 export default function Page() {
   const [user, setUser] = useState(undefined);
-  const [tab, setTab] = useState("home");
+  const [nav, setNav] = useState({ tab: "home" });
+  const navRef = useRef(nav);
+  navRef.current = nav;
+  const depthRef = useRef(0); // এই সেশনে কত ধাপ ভেতরে ঢুকেছি (Back নিরাপদ কিনা বুঝতে)
+  const tab = nav.tab;
 
   useEffect(() => {
     api("/api/auth").then((d) => setUser(d.user)).catch(() => setUser(null));
   }, []);
+
+  // প্রথম লোডে hash থেকে স্ক্রিন ঠিক করা + Back/Forward (popstate) শোনা
+  // Next.js-এর নিজের history state মুছে ফেলা যাবে না — মুছলে Back-এ পুরো পেজ রিলোড হয়,
+  // তাই সবসময় আগের state-এর সাথে merge করে লেখা হয়।
+  useEffect(() => {
+    const initial = parseHash();
+    setNav(initial);
+    window.history.replaceState(
+      { ...(window.history.state || {}), dokanNav: initial, depth: 0 }, "", hashFor(initial));
+    const onPop = (e) => {
+      depthRef.current = (e.state && e.state.depth) || 0;
+      const next = (e.state && e.state.dokanNav) || parseHash();
+      navRef.current = next;
+      setNav(next);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const navigate = useCallback((next, replace = false) => {
+    if (sameNav(navRef.current, next) && !replace) return;
+    const merged = { ...(window.history.state || {}), dokanNav: next };
+    if (replace) {
+      window.history.replaceState({ ...merged, depth: depthRef.current }, "", hashFor(next));
+    } else {
+      depthRef.current += 1;
+      window.history.pushState({ ...merged, depth: depthRef.current }, "", hashFor(next));
+    }
+    navRef.current = next;
+    setNav(next);
+    window.scrollTo(0, 0);
+  }, []);
+
+  // "ফিরে যান" বাটন: history থাকলে আসল Back, না থাকলে (সরাসরি লিংকে ঢুকলে) তালিকায় ফেরত
+  const goBack = useCallback((fallbackTab) => {
+    if (depthRef.current > 0) window.history.back();
+    else navigate({ tab: fallbackTab }, true);
+  }, [navigate]);
+
+  const go = useCallback((t) => navigate({ tab: t }), [navigate]);
 
   if (user === undefined) return <div className="empty" style={{ paddingTop: 80 }}>লোড হচ্ছে…</div>;
   if (!user) return <Auth onDone={setUser} />;
@@ -28,19 +95,31 @@ export default function Page() {
   return (
     <>
       <header className="top">
-        <button onClick={async () => { await api("/api/auth", { method: "POST", body: JSON.stringify({ action: "logout" }) }); setUser(null); }}>
+        <button onClick={async () => { await api("/api/auth", { method: "POST", body: JSON.stringify({ action: "logout" }) }); navigate({ tab: "home" }, true); setUser(null); }}>
           লগআউট
         </button>
         <h1>🏪 দোকান হিসাব</h1>
         <div className="shop">{user.shop}</div>
       </header>
       <div className="wrap">
-        {tab === "home" && <Home go={setTab} />}
+        {tab === "home" && <Home go={go} />}
         {tab === "wallet" && <Wallets />}
         {tab === "tx" && <Transactions />}
-        {tab === "baki" && <Customers />}
+        {tab === "baki" && (
+          <Customers
+            openId={nav.customerId || null}
+            onOpen={(id) => navigate({ tab: "baki", customerId: id })}
+            onBack={() => goBack("baki")}
+          />
+        )}
         {tab === "stock" && <Stock />}
-        {tab === "supplier" && <Suppliers />}
+        {tab === "supplier" && (
+          <Suppliers
+            openId={nav.supplierId || null}
+            onOpen={(id) => navigate({ tab: "supplier", supplierId: id })}
+            onBack={() => goBack("supplier")}
+          />
+        )}
         {tab === "report" && <Report />}
       </div>
       <nav className="tabs">
@@ -53,7 +132,7 @@ export default function Page() {
           ["supplier", "🤝", "মহাজন"],
           ["report", "📊", "রিপোর্ট"],
         ].map(([k, ic, lbl]) => (
-          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+          <button key={k} className={tab === k ? "on" : ""} onClick={() => go(k)}>
             <span className="ic">{ic}</span>{lbl}
           </button>
         ))}
@@ -190,20 +269,20 @@ function Home({ go }) {
   );
 }
 
-function Customers() {
+function Customers({ openId, onOpen, onBack }) {
   const [list, setList] = useState([]);
   const [q, setQ] = useState("");
   const [form, setForm] = useState({ name: "", mobile: "", address: "" });
   const [err, setErr] = useState("");
-  const [open, setOpen] = useState(null);
 
   const load = useCallback(async (query = "") => {
     const d = await api("/api/customers?q=" + encodeURIComponent(query));
     setList(d.customers);
   }, []);
-  useEffect(() => { load(); }, [load]);
+  // তালিকায় ফিরলেই (Back বাটনসহ) নতুন ব্যালেন্স/মিউট অবস্থা দেখাতে reload
+  useEffect(() => { if (!openId) load(q); }, [load, openId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (open) return <CustomerLedger id={open} back={() => { setOpen(null); load(q); }} />;
+  if (openId) return <CustomerLedger id={openId} back={onBack} />;
 
   async function add() {
     setErr("");
@@ -217,7 +296,7 @@ function Customers() {
   const active = list.filter((c) => !c.muted);
   const muted = list.filter((c) => c.muted);
   const row = (c) => (
-    <div className="item" key={c.id} onClick={() => setOpen(c.id)} style={c.muted ? { opacity: 0.55 } : undefined}>
+    <div className="item" key={c.id} onClick={() => onOpen(c.id)} style={c.muted ? { opacity: 0.55 } : undefined}>
       <div>
         <div className="name">{c.muted ? "🔇 " : ""}{c.name}</div>
         <div className="sub">{c.mobile || c.address || ""}</div>
@@ -330,7 +409,9 @@ function CustomerLedger({ id, back }) {
         </>
       )}
       <h2>হিসাবের খাতা</h2>
-      {d.entries.length === 0 && <div className="empty">এখনো কোনো হিসাব নেই</div>}
+      {d.entries.length === 0 && (
+        <div className="empty">এখনো কোনো হিসাব নেই। উপরে বাকি/জমা যোগ করলে প্রতিটি হিসাবের পাশে ✏️ এডিট বাটন আসবে।</div>
+      )}
       {d.entries.map((e) => edit && edit.id === e.id ? (
         <div className="card wide" key={e.id} style={{ marginBottom: 8 }}>
           <div className="row">
@@ -360,10 +441,10 @@ function CustomerLedger({ id, back }) {
             {e.kind === "baki" ? "+" : "−"}{bn(e.amount)}
           </div>
           {!muted && (
-            <button className="small-btn" onClick={() => setEdit({
+            <button className="small-btn edit-btn" aria-label="এই হিসাব এডিট করুন" onClick={() => setEdit({
               id: e.id, kind: e.kind, amount: String(Number(e.amount)),
               note: e.note || "", entry_date: String(e.entry_date).slice(0, 10),
-            })}>✏️</button>
+            })}>✏️ এডিট</button>
           )}
           <button className="del" onClick={async () => { if (confirm("এই হিসাব মুছে ফেলবেন?")) { await api("/api/ledger?id=" + e.id, { method: "DELETE" }); load(); } }}>✕</button>
         </div>
@@ -437,18 +518,17 @@ function Stock() {
   );
 }
 
-function Suppliers() {
+function Suppliers({ openId, onOpen, onBack }) {
   const [list, setList] = useState([]);
   const [form, setForm] = useState({ name: "", mobile: "" });
   const [err, setErr] = useState("");
-  const [open, setOpen] = useState(null);
   const load = useCallback(async () => {
     const d = await api("/api/suppliers");
     setList(d.suppliers);
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (!openId) load(); }, [load, openId]);
 
-  if (open) return <SupplierLedger id={open} back={() => { setOpen(null); load(); }} />;
+  if (openId) return <SupplierLedger id={openId} back={onBack} />;
 
   async function add() {
     setErr("");
@@ -463,7 +543,7 @@ function Suppliers() {
       <h2>🤝 মহাজনের হিসাব</h2>
       {list.length === 0 && <div className="empty">কোনো মহাজন নেই — নিচে যোগ করুন</div>}
       {list.map((s) => (
-        <div className="item" key={s.id} onClick={() => setOpen(s.id)}>
+        <div className="item" key={s.id} onClick={() => onOpen(s.id)}>
           <div><div className="name">{s.name}</div><div className="sub">{s.mobile}</div></div>
           <div className={"amt " + (s.balance > 0 ? "red" : "green")}>{bn(s.balance)}</div>
         </div>
@@ -585,7 +665,7 @@ function Wallets() {
               <div className="sub" style={{ color: meta[2] }}>{meta[1]}</div>
             </div>
             <div className="amt" style={{ color: meta[2] }}>{bn(w.balance)}</div>
-            <button className="small-btn" onClick={() => edit(w)}>✏️</button>
+            <button className="small-btn edit-btn" aria-label="ওয়ালেট এডিট করুন" onClick={() => edit(w)}>✏️ এডিট</button>
             <button className="del" onClick={async () => { if (confirm("ওয়ালেট ও এর সব লেনদেন মুছে ফেলবেন?")) { await api("/api/wallets?id=" + w.id, { method: "DELETE" }); load(); } }}>✕</button>
           </div>
         );
