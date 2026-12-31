@@ -181,7 +181,7 @@ function Home({ go }) {
       <input placeholder="নাম বা মোবাইল নম্বর লিখুন" value={q} onChange={(e) => search(e.target.value)} />
       {results.map((c) => (
         <div className="item" key={c.id} onClick={() => go("baki")}>
-          <div><div className="name">{c.name}</div><div className="sub">{c.mobile}</div></div>
+          <div><div className="name">{c.muted ? "🔇 " : ""}{c.name}</div><div className="sub">{c.mobile}</div></div>
           <div className="amt amber">{bn(c.balance)}</div>
         </div>
       ))}
@@ -214,21 +214,31 @@ function Customers() {
     } catch (e) { setErr(e.message); }
   }
 
+  const active = list.filter((c) => !c.muted);
+  const muted = list.filter((c) => c.muted);
+  const row = (c) => (
+    <div className="item" key={c.id} onClick={() => setOpen(c.id)} style={c.muted ? { opacity: 0.55 } : undefined}>
+      <div>
+        <div className="name">{c.muted ? "🔇 " : ""}{c.name}</div>
+        <div className="sub">{c.mobile || c.address || ""}</div>
+      </div>
+      <div className={"amt " + (c.balance > 0 ? "amber" : "green")}>{bn(c.balance)}</div>
+    </div>
+  );
+
   return (
     <>
       <h2>📒 বাকির খাতা</h2>
       <input placeholder="🔍 নাম বা মোবাইল দিয়ে খুঁজুন" value={q}
         onChange={(e) => { setQ(e.target.value); load(e.target.value); }} />
-      {list.length === 0 && <div className="empty">কোনো খরিদ্দার নেই — নিচে যোগ করুন</div>}
-      {list.map((c) => (
-        <div className="item" key={c.id} onClick={() => setOpen(c.id)}>
-          <div>
-            <div className="name">{c.name}</div>
-            <div className="sub">{c.mobile || c.address || ""}</div>
-          </div>
-          <div className={"amt " + (c.balance > 0 ? "amber" : "green")}>{bn(c.balance)}</div>
-        </div>
-      ))}
+      {active.length === 0 && <div className="empty">কোনো খরিদ্দার নেই — নিচে যোগ করুন</div>}
+      {active.map(row)}
+      {muted.length > 0 && (
+        <>
+          <h2>🔇 মিউট করা খরিদ্দার ({num(muted.length)})</h2>
+          {muted.map(row)}
+        </>
+      )}
       <h2>➕ নতুন খরিদ্দার</h2>
       {err && <div className="err">{err}</div>}
       <input placeholder="খরিদ্দারের নাম *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -244,9 +254,11 @@ function CustomerLedger({ id, back }) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
+  const [edit, setEdit] = useState(null); // {id,kind,amount,note,entry_date}
   const load = useCallback(async () => setD(await api("/api/ledger?customer_id=" + id)), [id]);
   useEffect(() => { load(); }, [load]);
   if (!d) return <div className="empty">লোড হচ্ছে…</div>;
+  const muted = !!d.customer.muted;
 
   async function add(kind) {
     setErr("");
@@ -256,10 +268,40 @@ function CustomerLedger({ id, back }) {
     } catch (e) { setErr(e.message); }
   }
 
+  async function setMuted(m) {
+    setErr("");
+    const msg = m
+      ? d.customer.name + "-কে মিউট করবেন? হিসাব অক্ষত থাকবে, শুধু মূল তালিকা থেকে সরে মিউট তালিকায় যাবে। পরে আনমিউট করে আবার লেখা যাবে।"
+      : d.customer.name + "-কে আনমিউট করবেন? আবার মূল তালিকায় ফিরে আসবে, হিসাব লেখা যাবে।";
+    if (!confirm(msg)) return;
+    try {
+      await api("/api/customers", { method: "POST", body: JSON.stringify({ action: "set_muted", id, muted: m }) });
+      load();
+    } catch (e) { setErr(e.message); }
+  }
+
+  async function removeCustomer() {
+    setErr("");
+    const warn = d.balance !== 0 ? " তার পাওনা " + bn(d.balance) + " — সেটাও মুছে যাবে।" : "";
+    if (!confirm(d.customer.name + "-কে মুছে ফেলবেন?" + warn + " তার সব বাকি/জমা হিসাবও মুছে যাবে, ফেরত আনা যাবে না।")) return;
+    try {
+      await api("/api/customers?id=" + id, { method: "DELETE" });
+      back();
+    } catch (e) { setErr(e.message); }
+  }
+
+  async function saveEdit() {
+    setErr("");
+    try {
+      await api("/api/ledger", { method: "PATCH", body: JSON.stringify(edit) });
+      setEdit(null); load();
+    } catch (e) { setErr(e.message); }
+  }
+
   return (
     <>
       <button className="small-btn" onClick={back}>← ফিরে যান</button>
-      <h2>{d.customer.name}</h2>
+      <h2>{muted ? "🔇 " : ""}{d.customer.name}</h2>
       <div className="card wide" style={{ marginBottom: 12 }}>
         <div className="lbl">মোট পাওনা</div>
         <div className="val amber">{bn(d.balance)}</div>
@@ -268,17 +310,47 @@ function CustomerLedger({ id, back }) {
             <a className="call small-btn" href={"tel:" + d.customer.mobile}>📞 ফোন করুন {d.customer.mobile}</a>
           </div>
         )}
+        <div style={{ marginTop: 10 }}>
+          {muted
+            ? <button className="btn" onClick={() => setMuted(false)}>🔊 আনমিউট করুন</button>
+            : <button className="btn ghost" onClick={() => setMuted(true)}>🔇 মিউট করুন</button>}
+        </div>
       </div>
       {err && <div className="err">{err}</div>}
-      <input placeholder="টাকার পরিমাণ" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-      <input placeholder="বিবরণ (ঐচ্ছিক)" value={note} onChange={(e) => setNote(e.target.value)} />
-      <div className="row">
-        <button className="btn red-bg" onClick={() => add("baki")}>বাকি দিলাম</button>
-        <button className="btn" onClick={() => add("joma")}>জমা পেলাম</button>
-      </div>
+      {muted ? (
+        <div className="warn">🔇 এই খরিদ্দার মিউট করা আছে। নতুন হিসাব লিখতে আগে আনমিউট করুন। পুরনো হিসাব নিচে অক্ষত আছে।</div>
+      ) : (
+        <>
+          <input placeholder="টাকার পরিমাণ" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <input placeholder="বিবরণ (ঐচ্ছিক)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className="row">
+            <button className="btn red-bg" onClick={() => add("baki")}>বাকি দিলাম</button>
+            <button className="btn" onClick={() => add("joma")}>জমা পেলাম</button>
+          </div>
+        </>
+      )}
       <h2>হিসাবের খাতা</h2>
       {d.entries.length === 0 && <div className="empty">এখনো কোনো হিসাব নেই</div>}
-      {d.entries.map((e) => (
+      {d.entries.map((e) => edit && edit.id === e.id ? (
+        <div className="card wide" key={e.id} style={{ marginBottom: 8 }}>
+          <div className="row">
+            <select value={edit.kind} onChange={(ev) => setEdit({ ...edit, kind: ev.target.value })}>
+              <option value="baki">বাকি দিলাম</option>
+              <option value="joma">জমা পেলাম</option>
+            </select>
+            <input placeholder="টাকার পরিমাণ" inputMode="decimal" value={edit.amount}
+              onChange={(ev) => setEdit({ ...edit, amount: ev.target.value })} />
+          </div>
+          <input type="date" value={edit.entry_date}
+            onChange={(ev) => setEdit({ ...edit, entry_date: ev.target.value })} />
+          <input placeholder="বিবরণ (ঐচ্ছিক)" value={edit.note}
+            onChange={(ev) => setEdit({ ...edit, note: ev.target.value })} />
+          <div className="row">
+            <button className="btn" onClick={saveEdit}>সেভ করুন</button>
+            <button className="btn ghost" onClick={() => setEdit(null)}>বাতিল</button>
+          </div>
+        </div>
+      ) : (
         <div className="item" key={e.id} style={{ cursor: "default" }}>
           <div>
             <div className="name">{e.kind === "baki" ? "বাকি দিলাম" : "জমা পেলাম"}</div>
@@ -287,9 +359,20 @@ function CustomerLedger({ id, back }) {
           <div className={"amt " + (e.kind === "baki" ? "red" : "green")}>
             {e.kind === "baki" ? "+" : "−"}{bn(e.amount)}
           </div>
+          {!muted && (
+            <button className="small-btn" onClick={() => setEdit({
+              id: e.id, kind: e.kind, amount: String(Number(e.amount)),
+              note: e.note || "", entry_date: String(e.entry_date).slice(0, 10),
+            })}>✏️</button>
+          )}
           <button className="del" onClick={async () => { if (confirm("এই হিসাব মুছে ফেলবেন?")) { await api("/api/ledger?id=" + e.id, { method: "DELETE" }); load(); } }}>✕</button>
         </div>
       ))}
+      <div className="center" style={{ marginTop: 28 }}>
+        <span className="link" style={{ color: "#b91c1c", fontSize: 13 }} onClick={removeCustomer}>
+          ⋮ এই খরিদ্দারকে মুছে ফেলুন
+        </span>
+      </div>
     </>
   );
 }
