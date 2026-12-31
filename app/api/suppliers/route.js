@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const sp = new URL(req.url).searchParams;
     const supplierId = Number(sp.get("supplier_id") || 0);
     if (supplierId) {
@@ -36,7 +36,7 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const b = await req.json();
     if (b.action === "entry") {
       const amount = Number(b.amount);
@@ -64,7 +64,7 @@ export async function POST(req) {
 
 export async function DELETE(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const sp = new URL(req.url).searchParams;
     if (sp.get("entry_id")) {
       await q("DELETE FROM dokan_supplier_ledger WHERE id=$1 AND user_id=$2", [Number(sp.get("entry_id")), u.uid]);

@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const customerId = Number(new URL(req.url).searchParams.get("customer_id"));
     const cust = await q("SELECT id,name,mobile,address FROM dokan_customers WHERE id=$1 AND user_id=$2", [customerId, u.uid]);
     if (!cust.rows.length) return Response.json({ ok: false, error: "খরিদ্দার পাওয়া যায়নি" }, { status: 404 });
@@ -22,7 +22,7 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const b = await req.json();
     const amount = Number(b.amount);
     if (!["baki", "joma"].includes(b.kind) || !(amount > 0))
@@ -41,7 +41,7 @@ export async function POST(req) {
 
 export async function DELETE(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const id = Number(new URL(req.url).searchParams.get("id"));
     await q("DELETE FROM dokan_ledger WHERE id=$1 AND user_id=$2", [id, u.uid]);
     return Response.json({ ok: true });

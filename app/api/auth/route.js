@@ -9,7 +9,17 @@ function cleanMobile(m) {
 
 export async function GET() {
   const u = currentUser();
-  return Response.json({ ok: true, user: u ? { id: u.uid, shop: u.shop } : null });
+  if (!u) return Response.json({ ok: true, user: null });
+  try {
+    const r = await q("SELECT disabled FROM dokan_users WHERE id=$1", [u.uid]);
+    if (!r.rows.length || r.rows[0].disabled) {
+      clearSession();
+      return Response.json({ ok: true, user: null });
+    }
+  } catch {
+    // DB hiccup: keep the session rather than logging everyone out.
+  }
+  return Response.json({ ok: true, user: { id: u.uid, shop: u.shop } });
 }
 
 export async function POST(req) {
@@ -33,7 +43,7 @@ export async function POST(req) {
       if (exist.rows.length)
         return Response.json({ ok: false, error: "এই মোবাইল নম্বরে আগেই অ্যাকাউন্ট আছে, লগইন করুন" }, { status: 409 });
       const r = await q(
-        "INSERT INTO dokan_users(shop_name, owner_name, mobile, pass_hash) VALUES($1,$2,$3,$4) RETURNING id, shop_name",
+        "INSERT INTO dokan_users(shop_name, owner_name, mobile, pass_hash, last_login_at) VALUES($1,$2,$3,$4,now()) RETURNING id, shop_name",
         [shop, String(b.owner_name || "").trim(), mobile, hashPassword(password)]
       );
       setSession(r.rows[0]);
@@ -41,10 +51,16 @@ export async function POST(req) {
     }
 
     if (b.action === "login") {
-      const r = await q("SELECT id, shop_name, pass_hash FROM dokan_users WHERE mobile=$1", [mobile]);
+      const r = await q("SELECT id, shop_name, pass_hash, disabled FROM dokan_users WHERE mobile=$1", [mobile]);
       const user = r.rows[0];
       if (!user || !verifyPassword(password, user.pass_hash))
         return Response.json({ ok: false, error: "মোবাইল নম্বর বা পাসওয়ার্ড ভুল" }, { status: 401 });
+      if (user.disabled)
+        return Response.json(
+          { ok: false, error: "আপনার অ্যাকাউন্ট বন্ধ করা হয়েছে। প্রয়োজনে যোগাযোগ করুন।" },
+          { status: 403 }
+        );
+      await q("UPDATE dokan_users SET last_login_at=now() WHERE id=$1", [user.id]);
       setSession(user);
       return Response.json({ ok: true, user: { id: user.id, shop: user.shop_name } });
     }

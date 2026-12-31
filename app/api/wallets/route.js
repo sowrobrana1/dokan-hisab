@@ -34,7 +34,7 @@ async function list(uid) {
 
 export async function GET() {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const wallets = await list(u.uid);
     return Response.json({ ok: true, wallets, total: wallets.reduce((s, w) => s + w.balance, 0) });
   } catch (e) {
@@ -44,7 +44,7 @@ export async function GET() {
 
 export async function POST(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const b = await req.json();
 
     if (b.action === "transfer") {
@@ -89,7 +89,7 @@ export async function POST(req) {
 
 export async function DELETE(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const id = Number(new URL(req.url).searchParams.get("id"));
     await q("DELETE FROM dokan_wallets WHERE id=$1 AND user_id=$2", [id, u.uid]);
     return Response.json({ ok: true });

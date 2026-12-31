@@ -10,7 +10,7 @@ function dhakaToday() {
 
 export async function GET() {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const today = dhakaToday();
     const monthStart = today.slice(0, 8) + "01";
     const queries = [

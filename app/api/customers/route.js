@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const search = (new URL(req.url).searchParams.get("q") || "").trim();
     const r = await q(
       `SELECT c.id, c.name, c.mobile, c.address,
@@ -24,7 +24,7 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const b = await req.json();
     const name = String(b.name || "").trim();
     if (!name) return Response.json({ ok: false, error: "খরিদ্দারের নাম দিন" }, { status: 400 });
@@ -40,7 +40,7 @@ export async function POST(req) {
 
 export async function DELETE(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const id = Number(new URL(req.url).searchParams.get("id"));
     await q("DELETE FROM dokan_customers WHERE id=$1 AND user_id=$2", [id, u.uid]);
     return Response.json({ ok: true });

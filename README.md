@@ -18,6 +18,13 @@ auto-created on first API request). Passwords scrypt-hashed, HMAC session cookie
 ## Env (Vercel project)
 - `DATABASE_URL` — Supabase Postgres pooler connection string
 - `SESSION_SECRET` — long random string
+- `ADMIN_PASSWORD` — owner's own admin password; without it `/admin` stays closed
+
+## Admin panel
+`/admin` — login with `ADMIN_PASSWORD` (env only, never in code). Shows totals
+(users, new today/this week, customers, ledger/transaction entries), user list
+with search, disable/enable accounts (data kept, login + old sessions blocked),
+and delete user with mobile-number confirmation (cascades all their data).
 
 ## Run locally
 ```

@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const search = (new URL(req.url).searchParams.get("q") || "").trim();
     const r = await q(
       `SELECT id,name,qty,unit,buy_price,sell_price,low_at FROM dokan_products
@@ -20,7 +20,7 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const b = await req.json();
     if (b.action === "adjust") {
       const r = await q(
@@ -46,7 +46,7 @@ export async function POST(req) {
 
 export async function DELETE(req) {
   try {
-    const u = requireUser();
+    const u = await requireUser();
     const id = Number(new URL(req.url).searchParams.get("id"));
     await q("DELETE FROM dokan_products WHERE id=$1 AND user_id=$2", [id, u.uid]);
     return Response.json({ ok: true });
